@@ -21,6 +21,7 @@ class Config:
     model: str = "llama3.1:8b"
     endpoint: str = "http://127.0.0.1:11434"
     always_on_top: bool = True
+    chat_always_on_top: bool = False
     wander: bool = False
     monitor: bool = True
     speak: bool = False

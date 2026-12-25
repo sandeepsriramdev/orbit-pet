@@ -1,4 +1,4 @@
-# Orbit — your local AI desktop pet
+# Orbit — your local AI desktop pet (v1.0.0)
 
 An original animated robot companion for Ubuntu, with a private Ollama chat interface and live workstation telemetry. Designed to be lightweight and useful alongside local AI workloads.
 
@@ -13,7 +13,7 @@ The screenshots are actual Qt-rendered previews. The GPU readings and conversati
 
 You need an active graphical desktop session, Python 3.10+, and a local Ollama installation. An NVIDIA GPU is optional; NVIDIA telemetry needs a working driver and `nvidia-smi`. Orbit doesn't install or change GPU drivers, Ollama, CUDA or system services.
 
-1. Extract the repository ZIP (or clone the supplied Git bundle).
+1. Clone the repository or download and extract its source archive.
 2. Open a terminal **in your Ubuntu desktop session**, enter the extracted repository directory, and install the runtime libraries if you do not already have them:
 
    ```bash
@@ -48,11 +48,11 @@ From the root of the cloned or extracted repository, install the Ubuntu runtime 
 ```bash
 conda create -n orbit-pet --override-channels -c conda-forge python=3.12 pip -y
 conda activate orbit-pet
-python -m pip install -e .
+bash scripts/install-conda.sh --autostart
 python -m orbit_pet --chat
 ```
 
-If the environment already exists, activate it instead of recreating it. For optional speech recognition, use `python -m pip install -e ".[voice]"`. The `scripts/install.sh` route above is an alternative that uses venv; do not combine both installation routes.
+If the environment already exists, activate it instead of recreating it. Use `--voice` to install the optional transcription dependencies, or omit `--autostart` for manual launch. The `scripts/install.sh` route above is an alternative that uses venv; do not combine both installation routes. The Conda installer uses the active environment, installs the package from the clone and creates an application-menu entry. It does not change global Conda settings or install CUDA.
 
 On a Wayland desktop where the pet goes behind other windows, install the XCB dependencies and try XWayland:
 
@@ -63,23 +63,17 @@ QT_QPA_PLATFORM=xcb python -m orbit_pet
 
 Quit an existing Orbit instance first. With GNOME, click the robot and use **Alt + Space → Always on Top** if necessary. The window manager may require this manual step after each launch.
 
-To launch the pet automatically at graphical login, activate the Orbit environment and create a per-user autostart entry:
+For your XWayland setup, an optional window-manager fallback is available:
 
 ```bash
+sudo apt install -y wmctrl
 conda activate orbit-pet
-mkdir -p ~/.config/autostart
-cat > ~/.config/autostart/orbit-pet.desktop <<EOF
-[Desktop Entry]
-Type=Application
-Name=Orbit AI Pet
-Comment=Local AI Desktop Companion
-Exec=env QT_QPA_PLATFORM=xcb "$CONDA_PREFIX/bin/python" -m orbit_pet
-Terminal=false
-X-GNOME-Autostart-enabled=true
-EOF
+bash scripts/install-conda.sh --autostart --xcb
 ```
 
-Use this XWayland launcher only if the XCB launch worked in your graphical session. Disable automatic startup with `rm ~/.config/autostart/orbit-pet.desktop`. If you previously enabled the venv installer's autostart entry, remove that entry first to avoid duplicate launches.
+This installs Orbit and creates the XWayland login entry. The pet uses Qt's topmost hint and, when `wmctrl` is available under X11/XWayland, requests above-window status once after showing. The compositor still has final control. If needed, click the pet and use **Alt + Space → Always on Top**. The chat window has its own separate always-on-top setting.
+
+The installer replaces Orbit's previously created `~/.config/autostart/orbit-pet.desktop` only when it identifies it as an Orbit entry. Disable automatic startup with `rm ~/.config/autostart/orbit-pet.desktop`. If you previously enabled the venv installer's autostart entry, disable that first to avoid duplicate launches. Existing local memory and preferences are preserved.
 
 ### Recommended models for a 16 GB RTX 5060 Ti
 
@@ -98,6 +92,7 @@ Model quantization, context length, other GPU programs and Ollama allocation aff
 - **Memory:** SQLite chat history across launches and user-curated notes. Use Memory to save a preference or remove all local history and notes. Orbit does not automatically infer permanent memories.
 - **System monitoring:** CPU, RAM, NVIDIA utilization, temperature and reported VRAM. A five-second background refresh avoids blocking the UI.
 - **GPU activity notification:** two high-utilization samples (at least 65%) followed by three low-utilization samples (at most 15%) trigger a notification. This is a heuristic: it does not know whether a particular model, ComfyUI workflow or training job has completed. The notification says GPU activity has settled.
+- **Remember desktop position:** Orbit remembers its last X11/XWayland position, resets to a visible location if the monitor changes, and offers Reset pet position in the context menu. Native Wayland placement remains compositor-dependent.
 - **Optional wandering:** available on X11-compatible desktop sessions, off by default. Enable it in Settings if you want Orbit to move around the bottom of the screen.
 - **Optional offline voice:** read outputs aloud, or record a six-second push-to-talk clip and review the transcript before sending.
 - **Application launcher, tray controls and optional login startup:** no root-level daemon or dedicated background service.
@@ -120,14 +115,19 @@ For a more natural voice, install a compatible Piper CLI and obtain a local ONNX
 
 ```bash
 sudo apt install -y alsa-utils
-bash scripts/install.sh --voice
+conda activate orbit-pet
+bash scripts/install-conda.sh --voice
 ```
+
+If you used the venv installer instead, run `bash scripts/install.sh --voice`.
 
 Explicitly download the Whisper model once (this step requires internet; it downloads the model, not your recording):
 
 ```bash
-"${XDG_DATA_HOME:-$HOME/.local/share}/orbit-pet/app/venv/bin/python" -c 'from faster_whisper.utils import download_model; print(download_model("base.en"))'
+python -c 'from faster_whisper.utils import download_model; print(download_model("base.en"))'
 ```
+
+Run this in the active Orbit Conda environment, or replace `python` with the venv installer's interpreter at `${XDG_DATA_HOME:-$HOME/.local/share}/orbit-pet/app/venv/bin/python`.
 
 Use **Mic · 6 sec** in chat to record and transcribe a short clip with CPU-based faster-whisper. The app does not listen outside this click-triggered recording. You must review the transcript and press Send. Temporary WAV files are normally deleted after processing. The speech recognizer uses cached model files only; if no local model is found, the application shows an error instead of downloading it. You may specify a local model directory in Settings. Recording requires a functioning local microphone/ALSA default input; an RDP session may not expose one.
 
@@ -161,7 +161,7 @@ Voice output and transcription are optional integrations, not verified on your p
 | No GPU stats | Run `nvidia-smi` in the same user session. CPU and RAM remain available if GPU telemetry fails. |
 | Mic has no audio | Run `arecord -l` or check audio forwarding in your remote desktop. Install optional dependencies and the Whisper model first. |
 | Slow responses or OOM | Select the 8B model, close competing GPU programs, and check `nvidia-smi`. |
-| Forgot where pet is | Use the tray icon if present, or close the existing instance from your desktop session and launch again. |
+| Forgot where pet is | Use Reset pet position in the context menu or tray menu; native Wayland positioning may be compositor-controlled. |
 
 ## Repository layout
 
@@ -207,7 +207,17 @@ PYTHONPATH=. QT_QPA_PLATFORM=offscreen python scripts/generate-previews.py
 
 ## Uninstall
 
-Quit Orbit first, then:
+For the Conda installation, quit Orbit, activate its environment and run:
+
+```bash
+python -m pip uninstall orbit-desktop-pet
+rm -f ~/.config/autostart/orbit-pet.desktop
+rm -f ~/.local/share/applications/org.orbitpet.Orbit-conda.desktop
+```
+
+If you use custom XDG paths, remove the equivalent entries there. This preserves the Conda environment, saved memory and settings.
+
+For the venv installation, quit Orbit first, then:
 
 ```bash
 bash scripts/uninstall.sh
@@ -215,17 +225,12 @@ bash scripts/uninstall.sh
 
 This removes the app virtual environment, launcher, app-menu entry and autostart entry, preserving local settings and chat history. To remove your personal data, use Memory → Delete all notes and chat history before uninstalling, or manually delete the orbit-pet configuration and data folders after reviewing their contents.
 
-## GitHub publishing
+## Source repository and license
 
-The ZIP contains source (including CI workflow and .gitignore). The separate Git bundle, if supplied, contains the initial commit and can be cloned offline:
+The project uses the MIT license; third-party dependencies retain their own licenses. The repository is the canonical source. The published release source archive contains the code, installation scripts, artwork and tests, not model weights or personal data.
 
-```bash
-git clone orbit-pet-v0.1.0.bundle orbit-pet
-cd orbit-pet
-```
+## Release notes — 1.0.0
 
-To publish, create an empty GitHub repository under your account and add its URL as a remote. No repository is published automatically. The project uses the MIT license; third-party dependencies retain their own licenses.
+The finished desktop-pet release: local Ollama conversations, persistent memory, animated pet, five-second system telemetry, heuristic GPU-idle notifications, optional offline audio, Conda installation, login autostart, independently pinnable chat, X11/XWayland position restoration, and a best-effort optional X11 topmost fallback. Source and tests are maintained in GitHub. The scope is intentionally complete as a local desktop companion rather than an autonomous agent platform. Exact workload-completion detection, screen awareness, arbitrary command execution and third-party integrations are outside this release.
 
-## Release notes — 0.1.0
-
-First working release: animated robot, local AI chat, explicit memory, telemetry, heuristic GPU notifications, optional voice and login launcher. Tested in a headless Qt environment with mocked Ollama responses. Not yet tested on your Ubuntu compositor, NVIDIA device, Ollama models or voice hardware. There is no screen awareness, arbitrary action automation or exact job-completion integration in this release.
+Headless Qt and mocked Ollama tests cover the app. The original pet and GNOME manual pinning were confirmed on a user workstation; the new release's automatic X11 pinning still needs a live compositor check. See TESTING.md for precise verification scope.

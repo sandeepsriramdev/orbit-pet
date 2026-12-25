@@ -9,11 +9,12 @@ import os
 from pathlib import Path
 import queue
 import random
+import shutil
 import sys
 import threading
 import time
 
-from PySide6.QtCore import Qt, QTimer, QPoint, QRectF
+from PySide6.QtCore import Qt, QTimer, QPoint, QRectF, QRect, QSettings, QProcess
 from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPixmap, QTextCursor, QTextCharFormat
 from PySide6.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QTextEdit, QPlainTextEdit, QVBoxLayout,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QSystemTrayIcon, QInputDialog, QComboBox
 )
 
+from . import __version__
 from .art import draw_robot
 from .core import Config, Memory, OllamaClient, build_messages, DATA_DIR, CONFIG_DIR
 from .monitor import collect, ActivityTracker, Metrics
@@ -82,11 +84,45 @@ class Pet(QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
 
-    def place(self):
+    def place(self, restore=True):
+        if "wayland" in self.platform:
+            return
+        screens = QApplication.screens()
         screen = QApplication.primaryScreen()
+        saved = self.c.layout.value("pet/position") if restore else None
+        if isinstance(saved, QPoint):
+            # Restore only if the whole pet still fits on a connected monitor.
+            rect = QRect(saved, self.size())
+            if any(s.availableGeometry().contains(rect) for s in screens):
+                self.move(saved)
+                return
         if screen:
             area = screen.availableGeometry()
-            self.move(area.right()-self.width()-32,area.bottom()-self.height()-32)
+            self.move(max(area.left(), area.right()-self.width()-32),
+                      max(area.top(), area.bottom()-self.height()-32))
+
+    def save_position(self):
+        if "wayland" not in self.platform:
+            self.c.layout.setValue("pet/position", self.pos())
+            self.c.layout.sync()
+
+    def reset_position(self):
+        self.place(restore=False)
+        self.save_position()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        # The Qt hint is primary. EWMH is an optional best-effort fallback
+        # for window managers that ignore the Qt hint on X11/XWayland.
+        QTimer.singleShot(250, self.sync_x11_above)
+
+    def sync_x11_above(self):
+        if self.platform != "xcb" or not self.isVisible():
+            return
+        wmctrl = shutil.which("wmctrl")
+        if wmctrl:
+            action = "add,above" if self.c.config.always_on_top else "remove,above"
+            QProcess.startDetached(wmctrl, ["-ir", hex(int(self.winId())), "-b", action])
 
     def tick(self):
         if not self.isVisible():
@@ -149,6 +185,7 @@ class Pet(QWidget):
                 self.c.pet_robot()
             self.drag=None
             self.start_pos=None
+            self.save_position()
             event.accept()
 
     def mouseDoubleClickEvent(self,event):
@@ -183,6 +220,7 @@ class Chat(QWidget):
         self.c=c
         self.setObjectName("chat")
         self.setWindowTitle(f"{c.config.name} — Local companion")
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, c.config.chat_always_on_top)
         self.resize(490,620)
         self.setMinimumSize(390,440)
         self.setStyleSheet(STYLE)
@@ -289,7 +327,8 @@ class Settings(QDialog):
         form.addRow("Model",row)
         self.checks={}
         for field,label in [
-            ("always_on_top","Keep pet above other windows"),("wander","Wander on X11 desktop"),
+            ("always_on_top","Keep pet above other windows"),
+            ("chat_always_on_top","Keep chat above other windows"),("wander","Wander on X11 desktop"),
             ("monitor","Monitor CPU, RAM and NVIDIA GPU"),("notifications","Notify when GPU settles after activity"),
             ("speak","Read replies aloud (offline)")]:
             box=QCheckBox(label)
@@ -343,8 +382,9 @@ class Settings(QDialog):
 
 
 class Controller:
-    def __init__(self, app, config, memory):
+    def __init__(self, app, config, memory, layout_path=CONFIG_DIR / "layout.ini"):
         self.app=app
+        self.layout=QSettings(str(layout_path),QSettings.Format.IniFormat)
         self.config=config
         self.memory=memory
         self.mood="idle"
@@ -384,7 +424,8 @@ class Controller:
         menu.setStyleSheet(STYLE)
         for title, callback in [("Open chat",self.show_chat),("Pet Orbit",self.pet_robot),
                                  ("System status",self.system_status),("Save / view memory",self.memory_dialog),
-                                 ("Settings",self.settings),("Show / hide pet",self.toggle_pet)]:
+                                 ("Settings",self.settings),("Reset pet position",self.pet.reset_position),
+                                 ("Show / hide pet",self.toggle_pet)]:
             if title=="Show / hide pet" and self.tray is None:
                 continue
             menu.addAction(title,callback)
@@ -562,6 +603,10 @@ class Controller:
             visible=self.pet.isVisible()
             self.pet.apply_flags()
             self.pet.setVisible(visible)
+        if old.chat_always_on_top!=config.chat_always_on_top:
+            visible=self.chat.isVisible()
+            self.chat.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint,config.chat_always_on_top)
+            self.chat.setVisible(visible)
         if old.monitor!=config.monitor:
             self.activity=ActivityTracker()
         self.refresh_metrics()
@@ -604,7 +649,10 @@ class Controller:
         dialog.exec()
 
     def quit(self):
+        if self.stop.is_set():
+            return
         self.stop.set()
+        self.pet.save_position()
         self.poll.stop()
         self.monitor_timer.stop()
         self.pet.timer.stop()
@@ -617,6 +665,7 @@ class Controller:
 def main(argv=None):
     parser=argparse.ArgumentParser(description="Orbit — local desktop AI pet")
     parser.add_argument("--chat",action="store_true",help="Open chat on startup")
+    parser.add_argument("--version",action="version",version=f"Orbit {__version__}")
     args=parser.parse_args(argv)
     app=QApplication(sys.argv[:1])
     app.setApplicationName("Orbit")
