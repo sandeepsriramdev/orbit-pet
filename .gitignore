@@ -9,3 +9,20 @@ dist/
 *.sqlite*
 settings.json
 .env
+
+# Local settings, memory, recordings, models and credentials
+layout.ini
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.wav
+*.onnx
+*.gguf
+*.safetensors
+*.pt
+*.pem
+*.key
+.env.*
+!.env.example
+.conda/

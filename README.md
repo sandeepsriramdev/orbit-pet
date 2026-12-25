@@ -1,6 +1,6 @@
-# Orbit — your local AI desktop pet (v1.0.0)
+# Orbit AI Desktop Pet — local-first Ubuntu companion (v1.0.0)
 
-An original animated robot companion for Ubuntu, with a private Ollama chat interface and live workstation telemetry. Designed to be lightweight and useful alongside local AI workloads.
+An independently developed, MIT-licensed animated robot companion for Ubuntu, with local Ollama chat and live workstation telemetry. Designed to be lightweight and useful alongside local AI workloads. Orbit is not affiliated with Ollama, Qt, NVIDIA, or any other project with a similar name.
 
 <p align="center">
   <img src="assets/pet-preview.png" alt="Orbit robot on transparent desktop overlay" height="200">
@@ -57,7 +57,8 @@ If the environment already exists, activate it instead of recreating it. Use `--
 On a Wayland desktop where the pet goes behind other windows, install the XCB dependencies and try XWayland:
 
 ```bash
-sudo apt install -y libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0
+sudo apt install -y libxcb-cursor0 libxcb-xinerama0 libxkbcommon-x11-0 \
+  libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxcb-image0
 QT_QPA_PLATFORM=xcb python -m orbit_pet
 ```
 
@@ -227,7 +228,9 @@ This removes the app virtual environment, launcher, app-menu entry and autostart
 
 ## Source repository and license
 
-The project uses the MIT license; third-party dependencies retain their own licenses. The repository is the canonical source. The published release source archive contains the code, installation scripts, artwork and tests, not model weights or personal data.
+The project uses the [MIT license](LICENSE); third-party dependencies retain their own licenses. See [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses and redistribution considerations. The repository is the canonical source. The published release source archive contains the code, installation scripts, artwork and tests, not model weights or personal data.
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). For security reporting and privacy boundaries, see [SECURITY.md](SECURITY.md).
 
 ## Release notes — 1.0.0
 
